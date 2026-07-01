@@ -1,6 +1,7 @@
 """Phase 4 FastAPI application."""
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Response
@@ -24,8 +25,13 @@ from api.services import (
     ensure_calibrator,
     get_db,
     predict_colleges,
+    require_prediction_data,
 )
+from pipeline.admission import CollegeAdmissionResult
+from pipeline.db import get_connection, has_prediction_data, init_db, resolve_db_path
 from pipeline.score_rank import predict_rank_from_score
+
+logger = logging.getLogger("uvicorn.error")
 
 LIMITATIONS_HEADER = "see /meta/data-coverage"
 
@@ -48,9 +54,17 @@ def _to_schema(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    conn = get_db()
+    db_path = init_db(resolve_db_path())
+    conn = get_connection()
     try:
-        ensure_calibrator(conn)
+        if has_prediction_data(conn):
+            ensure_calibrator(conn)
+        else:
+            logger.warning(
+                "Database at %s has no prediction data. "
+                "Upload your local data/neet.db — see DEPLOY.md.",
+                db_path,
+            )
     finally:
         conn.close()
     yield
@@ -75,6 +89,20 @@ app.add_middleware(
 )
 
 
+@app.get("/health", summary="Liveness and database status")
+def health() -> dict:
+    conn = get_db()
+    try:
+        ready = has_prediction_data(conn)
+    finally:
+        conn.close()
+    return {
+        "status": "ok" if ready else "degraded",
+        "database_path": str(resolve_db_path()),
+        "prediction_data_ready": ready,
+    }
+
+
 @app.post(
     "/predict/rank",
     response_model=PredictRankResponse,
@@ -84,6 +112,7 @@ def post_predict_rank(body: PredictRankRequest, response: Response) -> PredictRa
     _with_limitations_header(response)
     conn = get_db()
     try:
+        require_prediction_data(conn)
         pred = predict_rank_from_score(
             conn, body.score, body.category.value, body.year,
         )

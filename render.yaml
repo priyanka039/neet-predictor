@@ -1,0 +1,13 @@
+# Render free tier: no shell, no persistent disk.
+# Ship neet.db via git OR set NEET_DB_URL (GitHub Release direct link).
+services:
+  - type: web
+    name: neet-api
+    runtime: python
+    rootDir: backend
+    buildCommand: >-
+      pip install -r requirements.txt
+      && python scripts/init_db.py
+      && python scripts/fetch_db.py
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health

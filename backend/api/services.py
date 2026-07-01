@@ -14,7 +14,12 @@ from pipeline.admission import (
     _load_disruption_flags,
 )
 from pipeline.backtest import discover_years
-from pipeline.db import get_connection
+from pipeline.db import (
+    get_connection,
+    has_prediction_data,
+    init_db,
+    resolve_db_path,
+)
 from pipeline.percentile import rank_to_normalized_percentile
 from pipeline.textutil import normalize_state_name
 
@@ -45,6 +50,14 @@ def ensure_calibrator(conn: sqlite3.Connection) -> None:
 
 def get_db() -> sqlite3.Connection:
     return get_connection()
+
+
+def require_prediction_data(conn: sqlite3.Connection) -> None:
+    if not has_prediction_data(conn):
+        raise ValueError(
+            "Prediction database is empty on this server. "
+            "Upload your local data/neet.db file — see DEPLOY.md in the repo root."
+        )
 
 
 def resolve_model_years(conn: sqlite3.Connection, target_year: int) -> tuple[list[int], dict[str, Any]]:
@@ -105,6 +118,7 @@ def predict_colleges(
     target_round: str,
     year: int,
 ) -> tuple[dict[str, list[tuple[CollegeAdmissionResult, str | None, bool]]], dict[str, Any]]:
+    require_prediction_data(conn)
     ensure_calibrator(conn)
     calibrator = get_isotonic_calibrator()
     train_years, meta = resolve_model_years(conn, year)
@@ -259,14 +273,17 @@ def data_coverage(conn: sqlite3.Connection) -> dict[str, Any]:
     total_cells = conn.execute("SELECT COUNT(*) c FROM cutoffs").fetchone()["c"]
 
     cal = get_isotonic_calibrator()
-    if cal is None or not cal.fitted:
-        fit_isotonic_calibrator(conn, store_as_default=True)
-        cal = get_isotonic_calibrator()
-    cal_status = (
-        f"isotonic_fitted_on_{cal.test_year}"
-        if cal and cal.fitted
-        else "not_fitted"
-    )
+    if has_prediction_data(conn):
+        if cal is None or not cal.fitted:
+            fit_isotonic_calibrator(conn, store_as_default=True)
+            cal = get_isotonic_calibrator()
+        cal_status = (
+            f"isotonic_fitted_on_{cal.test_year}"
+            if cal and cal.fitted
+            else "not_fitted"
+        )
+    else:
+        cal_status = "not_fitted_no_data"
 
     limitations = [
         "2025 R1 data not yet available on MCC",
@@ -278,6 +295,11 @@ def data_coverage(conn: sqlite3.Connection) -> dict[str, Any]:
         ),
         "2024 and 2026 are disruption-flagged years",
     ]
+    if not has_prediction_data(conn):
+        limitations.insert(
+            0,
+            "DATABASE EMPTY: upload data/neet.db to this server (see DEPLOY.md)",
+        )
 
     return {
         "years_available": years,
