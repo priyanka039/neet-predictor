@@ -1,0 +1,16 @@
+# Phase 1 data pipeline dependencies
+requests>=2.31
+beautifulsoup4>=4.12
+lxml>=5.0
+pdfplumber>=0.11
+PyMuPDF>=1.24
+pandas>=2.2
+scikit-learn>=1.4
+fastapi>=0.115
+uvicorn[standard]>=0.32
+httpx>=0.27
+
+# --- Deferred (not required for the Phase 1 PoC) ---
+# camelot-py[cv]>=0.11   # needs a Ghostscript system install; optional table fallback
+# pytesseract>=0.3        # OCR for scanned PDFs (future)
+# pdf2image>=1.17         # rasterize PDF pages for OCR (future)

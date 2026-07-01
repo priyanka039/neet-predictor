@@ -1,0 +1,2 @@
+# Raw downloaded source files (PDFs) + .meta.json sidecars are stored here.
+# Originals are never discarded so the pipeline can be re-run if a parsing bug is found.
